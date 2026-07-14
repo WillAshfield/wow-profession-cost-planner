@@ -9,3 +9,6 @@
 - Do not silently expand a milestone's scope.
 - Prefer official Blizzard documentation over assumptions.
 - Report any uncertain Blizzard API behaviour instead of guessing.
+- Keep pricing and auction normalisation logic independent from FastAPI and HTTP clients.
+- Use controllable clocks in time-based tests; never wait for real cache delays.
+- Do not retain raw Auction House payloads after building a normalised snapshot.

@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     )
     blizzard_region: str = Field(default="eu", validation_alias="BLIZZARD_REGION")
     blizzard_locale: str = Field(default="en_GB", validation_alias="BLIZZARD_LOCALE")
+    auction_cache_ttl_seconds: int = Field(
+        default=300,
+        gt=0,
+        validation_alias="AUCTION_CACHE_TTL_SECONDS",
+    )
 
     @field_validator("blizzard_region")
     @classmethod
@@ -57,6 +62,7 @@ _FIELD_ENV_NAMES = {
     "blizzard_client_secret": "BLIZZARD_CLIENT_SECRET",
     "blizzard_region": "BLIZZARD_REGION",
     "blizzard_locale": "BLIZZARD_LOCALE",
+    "auction_cache_ttl_seconds": "AUCTION_CACHE_TTL_SECONDS",
 }
 _ERROR_LOC_ENV_NAMES = {
     **_FIELD_ENV_NAMES,

@@ -162,8 +162,9 @@ async def test_successful_commodity_auction_retrieval(
         client = BlizzardClient(settings, http_client=http_client, clock=clock)
         result = await client.get_commodity_auctions()
 
-    assert result.auctions[0].unit_price == 12345
-    assert isinstance(result.auctions[0].unit_price, int)
+    assert isinstance(result.auctions[0], dict)
+    assert result.auctions[0]["unit_price"] == 12345
+    assert isinstance(result.auctions[0]["unit_price"], int)
     request = auction_route.calls[0].request
     assert request.url.params["namespace"] == "dynamic-eu"
     assert request.url.params["locale"] == "en_GB"
@@ -172,7 +173,9 @@ async def test_successful_commodity_auction_retrieval(
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_non_integer_price_is_rejected(settings: Settings, clock: Clock) -> None:
+async def test_individual_malformed_record_is_left_for_normalizer(
+    settings: Settings, clock: Clock
+) -> None:
     respx.post(OAUTH_URL).mock(
         return_value=httpx.Response(200, json={"access_token": "fake-token", "expires_in": 3600})
     )
@@ -192,6 +195,22 @@ async def test_non_integer_price_is_rejected(settings: Settings, clock: Clock) -
             },
         )
     )
+    async with httpx.AsyncClient() as http_client:
+        client = BlizzardClient(settings, http_client=http_client, clock=clock)
+        result = await client.get_commodity_auctions()
+
+    assert result.auctions[0]["unit_price"] == 12.5
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_non_collection_auction_response_is_rejected(
+    settings: Settings, clock: Clock
+) -> None:
+    respx.post(OAUTH_URL).mock(
+        return_value=httpx.Response(200, json={"access_token": "fake-token", "expires_in": 3600})
+    )
+    respx.get(AUCTIONS_URL).mock(return_value=httpx.Response(200, json={"auctions": {}}))
     async with httpx.AsyncClient() as http_client:
         client = BlizzardClient(settings, http_client=http_client, clock=clock)
         with pytest.raises(BlizzardInvalidResponseError, match="commodity auction response"):

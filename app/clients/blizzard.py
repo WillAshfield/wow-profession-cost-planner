@@ -26,32 +26,12 @@ class _OAuthTokenResponse(BaseModel):
     expires_in: int = Field(gt=0)
 
 
-class CommodityItem(BaseModel):
-    """The item identifier required from a commodity auction row."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    id: int
-
-
-class CommodityAuction(BaseModel):
-    """The price-bearing fields used by future planner milestones."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    id: int
-    item: CommodityItem
-    quantity: int
-    unit_price: int = Field(ge=0)
-    time_left: str
-
-
 class CommodityAuctionsResponse(BaseModel):
-    """Validated commodity auction collection."""
+    """Validated outer collection whose individual records are normalized later."""
 
     model_config = ConfigDict(strict=True, extra="ignore")
 
-    auctions: list[CommodityAuction]
+    auctions: list[object]
 
 
 class BlizzardClient:

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "wow-profession-cost-planner"
-version = "0.1.0"
-description = "A secure Blizzard EU commodity Auction House API milestone."
+version = "0.2.0"
+description = "Quantity-aware pricing from Blizzard EU commodity Auction House snapshots."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
