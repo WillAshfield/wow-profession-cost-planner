@@ -7,9 +7,11 @@ from fastapi import FastAPI
 
 from app.api.routes.auctions import router as auctions_router
 from app.api.routes.health import router as health_router
+from app.api.routes.professions import router as professions_router
 from app.clients.blizzard import BlizzardClient
 from app.core.config import get_settings
 from app.services.auction_cache import AuctionSnapshotCache
+from app.services.profession_data import ProfessionDataService
 
 
 def _create_snapshot_cache(
@@ -32,7 +34,9 @@ def create_app(
     blizzard_client: BlizzardClient | None = None,
     *,
     snapshot_cache: AuctionSnapshotCache | None = None,
+    profession_service: ProfessionDataService | None = None,
     auction_cache_ttl_seconds: int = 300,
+    profession_cache_ttl_seconds: int = 86_400,
 ) -> FastAPI:
     """Create the application, optionally injecting a mocked client for tests."""
 
@@ -44,6 +48,10 @@ def create_app(
                 blizzard_client,
                 ttl_seconds=auction_cache_ttl_seconds,
             )
+            application.state.profession_data_service = profession_service or ProfessionDataService(
+                blizzard_client,
+                ttl_seconds=profession_cache_ttl_seconds,
+            )
             yield
             return
 
@@ -54,15 +62,20 @@ def create_app(
                 runtime_client,
                 ttl_seconds=settings.auction_cache_ttl_seconds,
             )
+            application.state.profession_data_service = ProfessionDataService(
+                runtime_client,
+                ttl_seconds=settings.profession_cache_ttl_seconds,
+            )
             yield
 
     application = FastAPI(
         title="WoW Profession Cost Planner",
-        version="0.2.0",
+        version="0.3.0",
         lifespan=lifespan,
     )
     application.include_router(health_router)
     application.include_router(auctions_router)
+    application.include_router(professions_router)
     return application
 
 

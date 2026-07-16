@@ -12,3 +12,8 @@
 - Keep pricing and auction normalisation logic independent from FastAPI and HTTP clients.
 - Use controllable clocks in time-based tests; never wait for real cache delays.
 - Do not retain raw Auction House payloads after building a normalised snapshot.
+- Discover Blizzard profession, skill-tier, and recipe IDs from official API relationships.
+- Keep profession normalisation independent from FastAPI and HTTPX.
+- Keep static profession cache state separate from Auction House cache state.
+- Validate recipe details against the Midnight Alchemy catalogue.
+- Do not scrape third-party game-data websites.

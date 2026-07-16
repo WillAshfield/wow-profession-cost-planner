@@ -27,3 +27,31 @@ class BlizzardInvalidResponseError(BlizzardError):
 
 class BlizzardUpstreamError(BlizzardError):
     """Blizzard could not successfully serve an API request."""
+
+
+class ProfessionDataError(ApplicationError):
+    """Base class for safe profession catalogue failures."""
+
+
+class TargetProfessionNotFoundError(ProfessionDataError):
+    """The target profession was absent from Blizzard's profession index."""
+
+
+class AmbiguousTargetProfessionError(ProfessionDataError):
+    """Blizzard returned multiple exact matches for the target profession."""
+
+
+class TargetSkillTierNotFoundError(ProfessionDataError):
+    """The target skill tier was absent from the profession document."""
+
+
+class AmbiguousTargetSkillTierError(ProfessionDataError):
+    """Blizzard returned multiple exact matches for the target skill tier."""
+
+
+class InvalidProfessionDataError(ProfessionDataError):
+    """Blizzard profession data could not be safely normalized."""
+
+
+class RecipeNotInCatalogueError(ProfessionDataError):
+    """A recipe does not belong to the target profession catalogue."""

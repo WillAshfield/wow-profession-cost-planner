@@ -17,6 +17,7 @@ from app.exceptions import (
 
 OAUTH_URL = "https://oauth.battle.net/token"
 COMMODITY_AUCTIONS_PATH = "/data/wow/auctions/commodities"
+PROFESSION_INDEX_PATH = "/data/wow/profession/index"
 
 
 class _OAuthTokenResponse(BaseModel):
@@ -135,3 +136,67 @@ class BlizzardClient:
             raise BlizzardInvalidResponseError(
                 "Blizzard returned an invalid commodity auction response."
             ) from None
+
+    async def _get_static_document(self, path: str, *, resource_name: str) -> dict[str, object]:
+        """Fetch one JSON object from the regional static Game Data namespace."""
+
+        token = await self.get_access_token()
+        url = f"https://{self._settings.blizzard_region}.api.blizzard.com{path}"
+        try:
+            response = await self._http_client.get(
+                url,
+                params={
+                    "namespace": f"static-{self._settings.blizzard_region}",
+                    "locale": self._settings.blizzard_locale,
+                },
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        except httpx.TimeoutException:
+            raise BlizzardTimeoutError(f"The Blizzard {resource_name} request timed out.") from None
+        except httpx.RequestError:
+            raise BlizzardUpstreamError(
+                f"The Blizzard {resource_name} API is unavailable."
+            ) from None
+
+        if not response.is_success:
+            raise BlizzardUpstreamError(f"The Blizzard {resource_name} API request failed.")
+
+        try:
+            document = response.json()
+        except ValueError:
+            raise BlizzardInvalidResponseError(
+                f"Blizzard returned an invalid {resource_name} response."
+            ) from None
+        if not isinstance(document, dict):
+            raise BlizzardInvalidResponseError(
+                f"Blizzard returned an invalid {resource_name} response."
+            )
+        return document
+
+    async def get_profession_index(self) -> dict[str, object]:
+        return await self._get_static_document(
+            PROFESSION_INDEX_PATH,
+            resource_name="profession index",
+        )
+
+    async def get_profession(self, profession_id: int) -> dict[str, object]:
+        return await self._get_static_document(
+            f"/data/wow/profession/{profession_id}",
+            resource_name="profession",
+        )
+
+    async def get_profession_skill_tier(
+        self,
+        profession_id: int,
+        skill_tier_id: int,
+    ) -> dict[str, object]:
+        return await self._get_static_document(
+            f"/data/wow/profession/{profession_id}/skill-tier/{skill_tier_id}",
+            resource_name="profession skill tier",
+        )
+
+    async def get_recipe(self, recipe_id: int) -> dict[str, object]:
+        return await self._get_static_document(
+            f"/data/wow/recipe/{recipe_id}",
+            resource_name="recipe",
+        )
