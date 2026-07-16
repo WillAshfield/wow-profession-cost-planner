@@ -3,12 +3,39 @@
 This portfolio project will eventually estimate the materials and live Auction House cost needed
 to level Alchemy in *World of Warcraft: Midnight* on the EU region.
 
-Milestone 2 turns Blizzard's regional commodity auctions into a normalized, quantity-aware pricing
-snapshot. It can quote the estimated cost of purchasing a requested quantity of one item by using
-the cheapest available units first and continuing through more expensive price levels when needed.
+Milestone 3 adds a normalized profession-data layer that dynamically discovers Alchemy and its
+Midnight Alchemy skill tier, lists the tier's recipe catalogue, and returns individual recipe and
+reagent details. Milestone 2's regional commodity auctions remain available as a normalized,
+quantity-aware pricing snapshot.
 
-This milestone does **not** include profession recipes, item-name enrichment, a database, historical
-prices, or a frontend.
+This milestone does **not** combine recipes with Auction House prices or calculate a leveling route,
+shopping list, recommended craft sequence, skill-up probability, or cheapest path.
+
+## Profession discovery and recipe data
+
+Profession, skill-tier, and recipe IDs are not assumed to be stable. The service follows references
+from Blizzard's official Game Data API:
+
+1. `GET /data/wow/profession/index` and exact normalized name matching discover `Alchemy`.
+2. `GET /data/wow/profession/{professionId}` discovers the exact `Midnight Alchemy` skill tier.
+3. `GET /data/wow/profession/{professionId}/skill-tier/{skillTierId}` supplies categories and recipe
+   references for the catalogue.
+4. `GET /data/wow/recipe/{recipeId}` supplies one selected recipe's description, reagents, and any
+   crafted-quantity information Blizzard includes.
+
+These are static game-data calls using `namespace=static-eu` and `locale=en_GB`. Commodity Auction
+House calls use the separate `dynamic-eu` namespace. Catalogue normalization preserves Blizzard's
+category structure, de-duplicates recipes by recipe ID, retains all category memberships, and sorts
+categories, recipes, and reagents deterministically. Complete upstream documents are not retained.
+
+Blizzard skill-tier categories have been observed without category IDs, so `category_id` is nullable
+and is never fabricated. Recipe `crafted_quantity` has been observed as either `{"value": n}` or
+`{"minimum": n, "maximum": n}`; it is optional, and the application does not invent a value when
+Blizzard omits it.
+
+Before an individual recipe is requested, its ID is verified against the cached Midnight Alchemy
+catalogue. Blizzard's global recipe endpoint alone is not evidence that a recipe belongs to the
+target tier.
 
 ## How pricing works
 
@@ -35,6 +62,17 @@ the last successfully built snapshot.
 
 Quotes are estimates based on the snapshot's `fetched_at` time. Auction House supply and prices may
 change before an in-game purchase is completed.
+
+## Profession-data cache
+
+The normalized catalogue and each successfully retrieved recipe detail use a separate in-memory
+cache with a default lifetime of 86,400 seconds (24 hours). Locking coalesces concurrent refreshes;
+recipe IDs are cached independently. The cache is per application process and has no persistence or
+background refresh.
+
+If an expired refresh fails, the error is returned safely and the failed candidate is not installed.
+The previous valid object remains available only for diagnostics and is not silently served stale;
+the next request retries the refresh. Profession cache state never enters the Auction House snapshot.
 
 ## Requirements
 
@@ -69,9 +107,11 @@ BLIZZARD_CLIENT_SECRET=replace_with_your_client_secret
 BLIZZARD_REGION=eu
 BLIZZARD_LOCALE=en_GB
 AUCTION_CACHE_TTL_SECONDS=300
+PROFESSION_CACHE_TTL_SECONDS=86400
 ```
 
-`AUCTION_CACHE_TTL_SECONDS` is optional and must be a positive integer.
+Both TTL settings are optional positive integers. `PROFESSION_CACHE_TTL_SECONDS` controls only the
+static profession catalogue and recipe details.
 
 ## Run and manually test
 
@@ -86,6 +126,88 @@ Then open these local pages:
 - Health check: <http://127.0.0.1:8000/health>
 - Auction snapshot summary: <http://127.0.0.1:8000/api/auctions/status>
 - Interactive FastAPI documentation: <http://127.0.0.1:8000/docs>
+
+Request the dynamically discovered Midnight Alchemy summary and catalogue:
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8000/api/professions/alchemy/midnight" |
+    ConvertTo-Json -Depth 5
+$catalogue = Invoke-RestMethod `
+    "http://127.0.0.1:8000/api/professions/alchemy/midnight/recipes"
+$catalogue | ConvertTo-Json -Depth 10
+```
+
+Select a recipe ID from the returned catalogue, then request its detail:
+
+```powershell
+$recipeId = $catalogue.categories[0].recipes[0].recipe_id
+Invoke-RestMethod `
+    "http://127.0.0.1:8000/api/professions/alchemy/midnight/recipes/$recipeId" |
+    ConvertTo-Json -Depth 10
+```
+
+The summary response has this shape:
+
+```json
+{
+  "profession_id": 171,
+  "profession_name": "Alchemy",
+  "skill_tier_id": 3000,
+  "skill_tier_name": "Midnight Alchemy",
+  "region": "eu",
+  "category_count": 1,
+  "recipe_count": 1,
+  "fetched_at": "2026-07-16T12:00:00Z",
+  "cache_ttl_seconds": 86400
+}
+```
+
+An abbreviated catalogue response has this shape:
+
+```json
+{
+  "profession_id": 171,
+  "profession_name": "Alchemy",
+  "skill_tier_id": 3000,
+  "skill_tier_name": "Midnight Alchemy",
+  "region": "eu",
+  "categories": [
+    {
+      "category_id": null,
+      "category_name": "Potions",
+      "recipes": [
+        {
+          "recipe_id": 50000,
+          "recipe_name": "Example Potion",
+          "category_memberships": [
+            {"category_id": null, "category_name": "Potions"}
+          ]
+        }
+      ]
+    }
+  ],
+  "recipe_count": 1,
+  "fetched_at": "2026-07-16T12:00:00Z"
+}
+```
+
+An individual recipe response has this shape:
+
+```json
+{
+  "recipe_id": 50000,
+  "recipe_name": "Example Potion",
+  "description": null,
+  "reagents": [
+    {"item_id": 60000, "item_name": "Example Herb", "quantity": 2}
+  ],
+  "crafted_quantity": {"value": 1, "minimum": null, "maximum": null},
+  "region": "eu",
+  "fetched_at": "2026-07-16T12:00:00Z"
+}
+```
+
+IDs and names above are illustrative response shapes, not hard-coded implementation data.
 
 Request a quote by Blizzard item ID and positive quantity:
 
@@ -140,9 +262,23 @@ ruff format --check .
 
 ## Current limitations
 
-- Commodity item IDs are not enriched with names.
-- Midnight Alchemy professions, recipes, reagents, and leveling routes are not implemented.
+- Recipe reagents are not connected to Auction House quotes or aggregated into a shopping list.
+- No leveling route, recommended recipe sequence, craft-count model, or skill-up probability exists.
+- Blizzard's recipe endpoint may omit crafted quantity or other in-game crafting details; no
+  third-party source is used to fill gaps.
+- Category IDs are null when Blizzard does not supply them.
+- Commodity item IDs outside Blizzard recipe reagent data are not enriched with names.
 - Prices are current-snapshot estimates rather than reservations or guarantees.
-- The cache is per process and has no persistence, history, Redis, or scheduled refresh.
+- Both caches are per process and have no persistence, history, Redis, or scheduled refresh.
 - Connected-realm non-commodity auctions are outside this milestone.
 - There is no database, frontend, application-user authentication, or deployment configuration.
+
+## Manual live-data verification
+
+Automated tests are fully mocked and do not contact Blizzard. For an optional live check, activate
+the local environment, start Uvicorn, and run the three profession requests above. Do not print the
+local `.env`, access tokens, or complete raw Blizzard payloads.
+
+If Blizzard's live response differs structurally, stop rather than broadening the implementation.
+Record only the endpoint, HTTP status, and the names/types of the smallest relevant fields (never
+credentials, tokens, or a full payload), then adjust only the affected normalizer.

@@ -34,6 +34,7 @@ def test_missing_credentials_are_named_safely(
 
 def test_cache_ttl_defaults_to_five_minutes(settings: Settings) -> None:
     assert settings.auction_cache_ttl_seconds == 300
+    assert settings.profession_cache_ttl_seconds == 86_400
 
 
 def test_cache_ttl_can_be_loaded_from_environment(
@@ -47,3 +48,16 @@ def test_cache_ttl_can_be_loaded_from_environment(
     )
 
     assert settings.auction_cache_ttl_seconds == 60
+
+
+def test_profession_cache_ttl_can_be_loaded_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PROFESSION_CACHE_TTL_SECONDS", "7200")
+    settings = Settings(
+        _env_file=None,
+        blizzard_client_id="fake-client-id",
+        blizzard_client_secret="fake-client-secret",
+    )
+
+    assert settings.profession_cache_ttl_seconds == 7200

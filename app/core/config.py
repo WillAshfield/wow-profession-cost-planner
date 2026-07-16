@@ -38,6 +38,11 @@ class Settings(BaseSettings):
         gt=0,
         validation_alias="AUCTION_CACHE_TTL_SECONDS",
     )
+    profession_cache_ttl_seconds: int = Field(
+        default=86_400,
+        gt=0,
+        validation_alias="PROFESSION_CACHE_TTL_SECONDS",
+    )
 
     @field_validator("blizzard_region")
     @classmethod
@@ -63,6 +68,7 @@ _FIELD_ENV_NAMES = {
     "blizzard_region": "BLIZZARD_REGION",
     "blizzard_locale": "BLIZZARD_LOCALE",
     "auction_cache_ttl_seconds": "AUCTION_CACHE_TTL_SECONDS",
+    "profession_cache_ttl_seconds": "PROFESSION_CACHE_TTL_SECONDS",
 }
 _ERROR_LOC_ENV_NAMES = {
     **_FIELD_ENV_NAMES,

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "wow-profession-cost-planner"
-version = "0.2.0"
-description = "Quantity-aware pricing from Blizzard EU commodity Auction House snapshots."
+version = "0.3.0"
+description = "EU Auction House pricing and dynamically discovered Midnight Alchemy recipes."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
