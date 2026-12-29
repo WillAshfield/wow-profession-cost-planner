@@ -1,8 +1,9 @@
 # Midnight Alchemy levelling evidence
 
-**Decision.** Use Blizzard's reported tier bounds to validate goals. Leave craft estimates
-unknown for every positive skill gap. The data reviewed does not support a cheapest levelling
-route yet.
+**Decision.** Use Blizzard's reported tier bounds to validate goals. The goal check leaves
+craft estimates unknown for every positive skill gap. The separate
+[route planner](../README.md#conditional-levelling-routes) accepts explicit user assumptions
+and labels every result as conditional. The audit supplies no default recipe rules.
 
 ## Sources and observations
 
@@ -64,5 +65,7 @@ points each successful skill-up grants, and whether the chance varies with skill
 conditions. Record the source, applicable game version and boundary behaviour for each rule.
 Cost per craft alone cannot rank routes by expected cost per skill point.
 
-Until that evidence exists, use the recipe and shopping-list endpoints with explicit craft
-counts. They estimate purchase costs without making a progression claim.
+To estimate costs without progression assumptions, use the recipe and shopping-list endpoints
+with explicit craft counts. To compare hypothetical routes, supply eligibility intervals and
+fixed gains for each recipe. The resulting minimum applies only to those assumptions, the
+reported reagents and the available commodity supply.

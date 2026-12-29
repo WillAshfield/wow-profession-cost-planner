@@ -1,7 +1,7 @@
 """Thin, target-specific Midnight Alchemy profession routes."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -11,6 +11,7 @@ from app.domain.auctions import PurchaseAvailability
 from app.domain.levelling import LevellingStatus, SkillGoal, assess_levelling
 from app.domain.professions import ProfessionCatalogue, RecipeDetail
 from app.domain.recipe_cost import RecipeAvailability
+from app.domain.route_planner import MAX_RULES, RouteScenario, RouteStatus, SkillRule
 from app.exceptions import (
     AmbiguousTargetProfessionError,
     AmbiguousTargetSkillTierError,
@@ -29,6 +30,7 @@ from app.exceptions import (
 from app.services.auction_cache import AuctionSnapshotCache
 from app.services.profession_data import ProfessionDataService
 from app.services.recipe_cost import get_recipe_cost
+from app.services.route_planner import get_levelling_route
 from app.services.shopping_list import get_shopping_list
 
 router = APIRouter(prefix="/api/professions/alchemy/midnight", tags=["professions"])
@@ -208,6 +210,52 @@ class ShoppingListReagentResponse(PricedReagentResponse):
 class ShoppingListResponse(CostEstimateResponse):
     recipes: list[ShoppingListRecipeResponse]
     reagents: list[ShoppingListReagentResponse]
+
+
+class SkillRuleInput(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", from_attributes=True)
+
+    recipe_id: int = Field(gt=0)
+    min_skill: int = Field(ge=0, description="Lowest starting skill for this rule, inclusive.")
+    max_skill: int = Field(ge=0, description="Highest starting skill for this rule, inclusive.")
+    skill_gain: int = Field(gt=0, description="Assumed fixed skill increase per craft.")
+
+
+class RouteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    current_skill: int = Field(strict=True, ge=0)
+    target_skill: int = Field(strict=True, ge=0)
+    rules: list[SkillRuleInput] = Field(max_length=MAX_RULES)
+
+
+class RouteStepResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    recipe_id: int = Field(gt=0)
+    recipe_name: str
+    skill_before: int = Field(ge=0)
+    skill_after: int = Field(ge=0)
+    cost_copper: int = Field(ge=0, description="Additional cost after earlier purchases.")
+
+
+class RouteResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    conditional: Literal[True]
+    rule_source: Literal["user_supplied"]
+    scenario: RouteRequest
+    status: RouteStatus
+    region: str
+    skill_tier_id: int
+    catalogue_fetched_at: datetime
+    auction_snapshot_fetched_at: datetime | None
+    recipes_without_reagents: list[int]
+    steps: list[RouteStepResponse]
+    total_crafts: int | None = Field(ge=0)
+    total_cost_copper: int | None = Field(ge=0)
+    formatted_total_cost: str | None
+    shopping_list: ShoppingListResponse | None
 
 
 def get_profession_service(request: Request) -> ProfessionDataService:
@@ -401,3 +449,33 @@ async def midnight_alchemy_shopping_list(
     except (BlizzardError, ProfessionDataError) as error:
         raise _translate_error(error, data_name="Blizzard data") from None
     return ShoppingListResponse.model_validate(result)
+
+
+@router.post(
+    "/levelling/route",
+    response_model=RouteResponse,
+    summary="Find a cheapest fully purchasable route under user-supplied rules",
+    description=(
+        "Every result is conditional on the supplied fixed skill gains and eligibility ranges. "
+        "Blizzard does not verify these assumptions. All steps share one commodity snapshot."
+    ),
+)
+async def midnight_alchemy_route(
+    request: RouteRequest,
+    service: Annotated[ProfessionDataService, Depends(get_profession_service)],
+    cache: Annotated[AuctionSnapshotCache, Depends(get_snapshot_cache)],
+) -> RouteResponse:
+    try:
+        scenario = RouteScenario(
+            current_skill=request.current_skill,
+            target_skill=request.target_skill,
+            rules=tuple(SkillRule(**rule.model_dump()) for rule in request.rules),
+        )
+        result = await get_levelling_route(
+            scenario=scenario, profession_service=service, snapshot_cache=cache
+        )
+    except InvalidSkillGoalError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    except (BlizzardError, ProfessionDataError) as error:
+        raise _translate_error(error, data_name="Blizzard data") from None
+    return RouteResponse.model_validate(result)
