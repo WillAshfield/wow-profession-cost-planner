@@ -3,23 +3,30 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.api.routes.auctions import PriceLevelUsedResponse, get_snapshot_cache
+from app.domain.auctions import PurchaseAvailability
 from app.domain.professions import ProfessionCatalogue, RecipeDetail
+from app.domain.recipe_cost import RecipeAvailability
 from app.exceptions import (
     AmbiguousTargetProfessionError,
     AmbiguousTargetSkillTierError,
     BlizzardAuthenticationError,
+    BlizzardError,
     BlizzardInvalidResponseError,
     BlizzardTimeoutError,
     BlizzardUpstreamError,
     InvalidProfessionDataError,
+    ProfessionDataError,
     RecipeNotInCatalogueError,
     TargetProfessionNotFoundError,
     TargetSkillTierNotFoundError,
 )
+from app.services.auction_cache import AuctionSnapshotCache
 from app.services.profession_data import ProfessionDataService
+from app.services.recipe_cost import get_recipe_cost
 
 router = APIRouter(prefix="/api/professions/alchemy/midnight", tags=["professions"])
 
@@ -100,15 +107,52 @@ class RecipeDetailResponse(BaseModel):
     fetched_at: datetime
 
 
+class ReagentCostResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    item_id: int = Field(gt=0)
+    item_name: str
+    quantity_per_craft: int = Field(gt=0)
+    required_quantity: int = Field(gt=0)
+    fulfilled_quantity: int = Field(ge=0)
+    missing_quantity: int = Field(ge=0)
+    availability: PurchaseAvailability
+    known_subtotal_copper: int = Field(ge=0, description="Cost of the fulfilled quantity only.")
+    formatted_known_subtotal: str
+    price_levels_used: list[PriceLevelUsedResponse]
+
+
+class RecipeCostResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    recipe_id: int = Field(gt=0)
+    recipe_name: str
+    region: str
+    crafts: int = Field(gt=0)
+    crafted_quantity: CraftedQuantityResponse | None
+    availability: RecipeAvailability
+    reagents: list[ReagentCostResponse]
+    known_subtotal_copper: int = Field(ge=0, description="Sum of available supply costs.")
+    formatted_known_subtotal: str
+    total_cost_copper: int | None = Field(ge=0, description="Only available for full pricing.")
+    formatted_total_cost: str | None
+    auction_snapshot_fetched_at: datetime | None = Field(
+        description="UTC snapshot time, or null when the recipe reports no reagents."
+    )
+    recipe_fetched_at: datetime
+
+
 def get_profession_service(request: Request) -> ProfessionDataService:
     return request.app.state.profession_data_service
 
 
-def _translate_error(error: Exception) -> HTTPException:
+def _translate_error(
+    error: Exception, *, data_name: str = "Blizzard profession data"
+) -> HTTPException:
     if isinstance(error, BlizzardTimeoutError):
         return HTTPException(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="Blizzard profession data timed out.",
+            detail=f"{data_name} timed out.",
         )
     if isinstance(error, RecipeNotInCatalogueError):
         return HTTPException(
@@ -133,7 +177,7 @@ def _translate_error(error: Exception) -> HTTPException:
     ):
         return HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Blizzard profession data is unavailable.",
+            detail=f"{data_name} is unavailable.",
         )
     raise error
 
@@ -198,3 +242,31 @@ async def midnight_alchemy_recipe(
     service: Annotated[ProfessionDataService, Depends(get_profession_service)],
 ) -> RecipeDetailResponse:
     return RecipeDetailResponse.model_validate(await _recipe(service, recipe_id))
+
+
+@router.get(
+    "/recipes/{recipe_id}/cost",
+    response_model=RecipeCostResponse,
+    summary="Estimate reagent costs for a Midnight Alchemy recipe",
+    description=(
+        "Prices the required reagents against one regional commodity snapshot, cheapest first. "
+        "Only full availability produces a total. The subtotal covers available units only. "
+        "Recipes without reported reagents return no_reagents and skip the snapshot."
+    ),
+)
+async def midnight_alchemy_recipe_cost(
+    recipe_id: Annotated[int, Path(gt=0, description="Blizzard recipe ID from the catalogue")],
+    service: Annotated[ProfessionDataService, Depends(get_profession_service)],
+    cache: Annotated[AuctionSnapshotCache, Depends(get_snapshot_cache)],
+    crafts: Annotated[int, Query(gt=0, description="Number of crafting operations")] = 1,
+) -> RecipeCostResponse:
+    try:
+        cost = await get_recipe_cost(
+            recipe_id=recipe_id,
+            crafts=crafts,
+            profession_service=service,
+            snapshot_cache=cache,
+        )
+    except (BlizzardError, ProfessionDataError) as error:
+        raise _translate_error(error, data_name="Blizzard data") from None
+    return RecipeCostResponse.model_validate(cost)

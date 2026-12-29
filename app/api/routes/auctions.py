@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.auctions import AuctionSnapshot, calculate_purchase_quote
+from app.domain.auctions import AuctionSnapshot, PurchaseAvailability, calculate_purchase_quote
 from app.exceptions import (
     BlizzardAuthenticationError,
     BlizzardInvalidResponseError,
@@ -44,7 +44,7 @@ class PurchaseQuoteResponse(BaseModel):
     requested_quantity: int = Field(gt=0)
     fulfilled_quantity: int = Field(ge=0)
     missing_quantity: int = Field(ge=0)
-    availability: Literal["full", "partial", "unavailable"]
+    availability: PurchaseAvailability
     total_cost_copper: int = Field(ge=0)
     formatted_total_cost: str
     region: str
