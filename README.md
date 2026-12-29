@@ -1,13 +1,58 @@
 # WoW Profession Cost Planner
 
-Milestone 5 builds a [combined shopping list](#multi-recipe-shopping-list) for *World of Warcraft:
-Midnight* Alchemy recipes using EU commodity Auction House prices. Select recipes and craft
-counts to see how much of each reagent you need, which quantities are available and how much
-they cost. Shared reagents draw from the same supply. Milestone 4's
-[single-recipe estimate](#recipe-cost) remains available.
+Milestone 6 checks [levelling goals](#levelling-goals) against Blizzard's reported skill limits
+for *World of Warcraft: Midnight* Alchemy. The latest [skill-up data audit](docs/levelling.md)
+found the tier limits but could not verify how often a recipe grants skill points or how many
+it awards. The planner can calculate the skill gap. Craft counts still come from the user.
 
-The planner uses the dynamically discovered recipes from Milestone 3 and the quantity-aware
-auction quotes from Milestone 2. The longer-term goal is to plan an Alchemy leveling route.
+To estimate EU commodity Auction House costs, request a [single recipe](#recipe-cost) or a
+[combined shopping list](#multi-recipe-shopping-list). Both use the dynamically discovered
+catalogue and quantity-aware prices. Shared shopping list reagents draw from the same supply.
+
+## Levelling goals
+
+`GET /api/professions/alchemy/midnight/levelling`
+
+Omit both query parameters to inspect the tier's `minimum_skill_level` and
+`maximum_skill_level`. Supply both `current_skill` and `target_skill` to check a goal.
+Use non-negative integers within the reported limits, inclusive. A single parameter, a
+decreasing goal, or a level outside a known limit returns HTTP 422.
+
+With the local server running, try the following from PowerShell or Bash.
+
+```powershell
+$url = "http://127.0.0.1:8000/api/professions/alchemy/midnight/levelling"
+Invoke-RestMethod -Uri $url
+Invoke-RestMethod -Uri "${url}?current_skill=25&target_skill=50"
+```
+
+```bash
+curl -fsS "http://127.0.0.1:8000/api/professions/alchemy/midnight/levelling?current_skill=25&target_skill=50"
+```
+
+For a valid goal of 25 to 50, the key response fields are
+
+```json
+{
+  "current_skill": 25,
+  "target_skill": 50,
+  "status": "skill_up_data_unverified",
+  "skill_points_needed": 25,
+  "estimated_crafts": null
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| `skill_up_data_unverified` | The tier limits are known. A supplied goal gives a skill-point gap. The craft estimate remains null. |
+| `target_reached` | Both levels are valid and equal. Zero additional points and crafts are needed. |
+| `missing_skill_bounds` | At least one tier limit is missing. Both estimates are null, even for equal inputs. |
+
+The response also includes the profession, skill tier, region and UTC catalogue `fetched_at`.
+This endpoint uses the existing profession cache. It never requests individual recipes or
+auction data. Invalid or reversed upstream limits fail catalogue normalization with HTTP 502.
+The [manual audit](docs/levelling.md#repeat-the-audit) inspects the full recipe catalogue
+separately.
 
 ## Profession discovery and recipe data
 
@@ -17,7 +62,7 @@ from Blizzard's official Game Data API:
 1. `GET /data/wow/profession/index` and exact normalized name matching discover `Alchemy`.
 2. `GET /data/wow/profession/{professionId}` discovers the exact `Midnight Alchemy` skill tier.
 3. `GET /data/wow/profession/{professionId}/skill-tier/{skillTierId}` supplies categories and recipe
-   references for the catalogue.
+   references for the catalogue, plus the skill limits when available.
 4. `GET /data/wow/recipe/{recipeId}` supplies one selected recipe's description, reagents, and any
    crafted-quantity information Blizzard includes.
 
@@ -492,8 +537,8 @@ git diff --check
 
 ## Current limitations
 
-- Shopping lists cover the recipes and craft counts you choose. There is no leveling route,
-  recipe recommendation, or skill-up probability model.
+- Shopping lists cover the recipes and craft counts you choose. Route optimisation needs
+  verified recipe progression data. See [what remains unknown](docs/levelling.md#what-remains-unknown).
 - The planner does not account for inventory, vendor prices, specialization, multicraft, or
   resourcefulness. It does not calculate a cost per finished item.
 - Blizzard's recipe endpoint may omit crafted quantity or other in-game crafting details; no

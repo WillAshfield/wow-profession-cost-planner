@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from app.clients.blizzard import BlizzardClient
 from app.domain.professions import (
+    NamedReference,
     ProfessionCatalogue,
     RecipeDetail,
     discover_alchemy,
@@ -22,6 +23,17 @@ UtcClock = Callable[[], datetime]
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+async def fetch_midnight_tier(
+    client: BlizzardClient,
+) -> tuple[NamedReference, NamedReference, dict[str, object]]:
+    """Follow the same official references for the catalogue and the manual data audit."""
+
+    profession = discover_alchemy(await client.get_profession_index())
+    tier = discover_midnight_alchemy(await client.get_profession(profession.id))
+    document = await client.get_profession_skill_tier(profession.id, tier.id)
+    return profession, tier, document
 
 
 class ProfessionDataService:
@@ -63,12 +75,7 @@ class ProfessionDataService:
             now = self._monotonic_clock()
             if self._catalogue is not None and now < self._catalogue_expires_at:
                 return self._catalogue
-            profession = discover_alchemy(await self._client.get_profession_index())
-            skill_tier = discover_midnight_alchemy(await self._client.get_profession(profession.id))
-            document = await self._client.get_profession_skill_tier(
-                profession.id,
-                skill_tier.id,
-            )
+            profession, skill_tier, document = await fetch_midnight_tier(self._client)
             candidate = normalize_catalogue(
                 document,
                 profession=profession,
