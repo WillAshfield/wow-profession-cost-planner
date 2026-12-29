@@ -2,8 +2,11 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes.auctions import router as auctions_router
 from app.api.routes.health import router as health_router
@@ -12,6 +15,8 @@ from app.clients.blizzard import BlizzardClient
 from app.core.config import get_settings
 from app.services.auction_cache import AuctionSnapshotCache
 from app.services.profession_data import ProfessionDataService
+
+UI_DIR = Path(__file__).with_name("ui")
 
 
 def _create_snapshot_cache(
@@ -70,12 +75,25 @@ def create_app(
 
     application = FastAPI(
         title="WoW Profession Cost Planner",
-        version="0.7.0",
+        version="0.8.0",
         lifespan=lifespan,
     )
     application.include_router(health_router)
     application.include_router(auctions_router)
     application.include_router(professions_router)
+    application.mount("/assets", StaticFiles(directory=UI_DIR), name="assets")
+
+    @application.get("/", include_in_schema=False)
+    async def planner() -> FileResponse:
+        return FileResponse(
+            UI_DIR / "index.html",
+            headers={
+                "Content-Security-Policy": (
+                    "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'"
+                ),
+            },
+        )
+
     return application
 
 

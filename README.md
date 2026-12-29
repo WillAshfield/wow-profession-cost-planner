@@ -1,14 +1,37 @@
 # WoW Profession Cost Planner
 
-Milestone 7 finds the cheapest fully purchasable [levelling route](#conditional-levelling-routes)
-for *World of Warcraft: Midnight* Alchemy under **your supplied skill rules**. Every result is
-conditional. The [skill-up data audit](docs/levelling.md) confirmed the tier limits but could
-not verify recipe eligibility, skill gains or probabilities. You can still
-[check a goal](#levelling-goals) without making any assumptions.
+Milestone 8 adds **CraftLedger**, an interactive *World of Warcraft: Midnight* Alchemy
+planner. [Start FastAPI](#run-and-manually-test) and open the
+[planner](http://127.0.0.1:8000/) on the same server. No separate frontend build is needed.
 
-To estimate EU commodity Auction House costs, request a [single recipe](#recipe-cost) or a
-[combined shopping list](#multi-recipe-shopping-list). Both use the dynamically discovered
-catalogue and quantity-aware prices. Shared shopping list reagents draw from the same supply.
+## Using the planner
+
+- **[Recipes](http://127.0.0.1:8000/#recipes)** opens the first recipe in the catalogue
+  view, with flasks and potions listed first. Search by name, filter by category or star
+  favourites. Change the number of crafts to [reprice a recipe](#recipe-cost). Expand a
+  reagent to inspect the units purchased at each price. The first estimate may take a
+  moment while the server retrieves the regional commodity snapshot.
+- **[Shopping list](http://127.0.0.1:8000/#shopping)** combines the recipes you add.
+  Adding the same recipe again increases its craft count. Edit or remove a selection to
+  [recalculate the whole list](#multi-recipe-shopping-list). Shared materials draw from
+  one supply. A subtotal covers only available quantities. A recipe with no reported
+  reagents has an unknown cost.
+- **[Levelling planner](http://127.0.0.1:8000/#levelling)** loads the tier limits. Set a
+  goal, add one or more rules and select **Find cheapest route**. Each rule needs a
+  recipe, inclusive pre-craft skill range and assumed fixed gain. The
+  [route and its shopping list](#conditional-levelling-routes) are **conditional on your
+  rules**. The [skill-up data audit](docs/levelling.md) could not verify eligibility,
+  gains or probabilities. You can also [check a goal](#levelling-goals) through the API.
+
+The time next to Auction House is the snapshot time in UTC. Refresh requests the latest
+estimate subject to the [server cache](#auction-snapshot-cache). Gold, silver and copper
+coins display integer copper amounts from the API. Item illustrations are decorative.
+Reloading clears favourites, selections and rules.
+
+FastAPI serves the page at `/` and the files in `app/ui/` at `/assets/`. The browser
+requests only same-origin API data and static assets. Credentials, Blizzard calls, pricing
+and optimisation stay on the server. Existing API paths remain available in
+[Swagger UI](http://127.0.0.1:8000/docs).
 
 ## Conditional levelling routes
 
@@ -356,6 +379,7 @@ uvicorn app.main:app --reload
 
 Then open these local pages:
 
+- Interactive planner: <http://127.0.0.1:8000/>
 - Health check: <http://127.0.0.1:8000/health>
 - Auction snapshot summary: <http://127.0.0.1:8000/api/auctions/status>
 - Interactive FastAPI documentation: <http://127.0.0.1:8000/docs>
@@ -624,6 +648,19 @@ python -m pip check
 git diff --check
 ```
 
+### Browser checks
+
+The optional browser suite opens Chromium with Playwright and routes requests to a local
+FastAPI test client with synthetic data. It needs neither a running server nor Blizzard
+credentials. Install the browser extra and use a system `chromium` executable or install
+the Playwright browser as shown below.
+
+```powershell
+python -m pip install -e ".[dev,browser]"
+python -m playwright install chromium
+python -m pytest browser_tests
+```
+
 ## Current limitations
 
 - Routes assume each eligible craft always grants the supplied gain. They cannot predict
@@ -637,7 +674,8 @@ git diff --check
 - Prices are current-snapshot estimates rather than reservations or guarantees.
 - Both caches are per process and have no persistence, history, Redis, or scheduled refresh.
 - Connected-realm non-commodity auctions are outside this milestone.
-- There is no database, frontend, application-user authentication, or deployment configuration.
+- The planner requires JavaScript. It has no database, application-user authentication,
+  cross-session storage or deployment configuration.
 
 ## Manual live-data verification
 

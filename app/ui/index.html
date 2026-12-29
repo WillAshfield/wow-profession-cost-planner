@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100e19">
+  <title>Midnight Alchemy · CraftLedger</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <a class="brand" href="#recipes"><img src="/assets/mark.svg" alt="">CraftLedger</a>
+      <nav aria-label="Planner">
+        <a href="#recipes"><span data-icon="book"></span>Recipes</a>
+        <a href="#shopping"><span data-icon="basket"></span>Shopping list <span id="count">0</span></a>
+        <a href="#levelling"><span data-icon="route"></span><span>Levelling<span class="wide"> planner</span></span></a>
+      </nav>
+      <div class="utilities">
+        <span data-icon="globe"></span><span id="region">—</span>
+        <button id="help" aria-label="How to use the planner" title="How to use the planner" data-icon="help"></button>
+      </div>
+    </div>
+  </header>
+  <div class="hero">
+    <div class="wrap">
+      <div class="kicker"><i></i>World of Warcraft<i></i></div>
+      <h1>Midnight Alchemy</h1>
+      <div class="market"><span id="market">Loading catalogue…</span>
+        <button id="refresh" data-icon="refresh" aria-label="Refresh data" title="Request latest cached data" hidden></button>
+      </div>
+    </div>
+  </div>
+  <main class="wrap">
+    <noscript>Enable JavaScript to use the interactive planner.</noscript>
+    <div id="startup" role="status">Loading recipes…</div>
+    <section id="recipes" class="columns" aria-label="Recipe calculator" hidden>
+      <aside class="panel book">
+        <div class="filters">
+          <div class="row">
+            <h2>Recipe book <span id="matches"></span></h2>
+            <button id="stars" aria-pressed="false" aria-label="Show favourites only" title="Show favourites only" data-icon="star"></button>
+          </div>
+          <div class="search">
+            <span data-icon="search"></span>
+            <input id="search" type="search" aria-label="Search recipes" placeholder="Search recipes…" autocomplete="off">
+          </div>
+          <label class="dropdown">
+            <select id="category" aria-label="Category"><option value="">All categories</option></select>
+            <span data-icon="down"></span>
+          </label>
+        </div>
+        <div id="results"></div>
+      </aside>
+      <article class="panel" id="detail" tabindex="-1">
+        <div id="selection"></div>
+        <div id="quote" aria-live="polite"></div>
+      </article>
+    </section>
+    <section id="shopping" class="columns" aria-label="Shopping list" hidden>
+      <div class="panel padded">
+        <div class="row"><h2>Shopping list</h2><button id="clear">Clear list</button></div>
+        <div id="cart"></div>
+        <a href="#recipes" class="secondary"><span data-icon="plus"></span>Add recipes</a>
+      </div>
+      <div class="panel" id="basket-quote" aria-live="polite"></div>
+    </section>
+    <section id="levelling" class="plan" aria-label="Levelling planner" hidden>
+      <form class="panel padded" id="scenario">
+        <div class="row"><h2>Levelling planner</h2><span class="badge">Conditional</span></div>
+        <p>Enter your own skill rules. Blizzard does not verify eligibility or skill gains.</p>
+        <div id="bounds"></div>
+        <div class="goals">
+          <label>Current skill<input type="number" name="current_skill" required></label>
+          <span data-icon="arrow"></span>
+          <label>Target skill<input type="number" name="target_skill" required></label>
+        </div>
+        <h3>Skill rules</h3>
+        <p>Min and max include both ends of the starting skill range. Gain is the fixed number of points you assume per craft.</p>
+        <div id="rules"></div>
+        <div class="row actions">
+          <button type="button" class="secondary" id="add-rule"><span data-icon="plus"></span>Add rule</button>
+          <button type="submit" class="primary"><span data-icon="route"></span>Find cheapest route</button>
+        </div>
+      </form>
+      <div id="route" class="panel" aria-live="polite"></div>
+    </section>
+  </main>
+  <div id="notice" role="status"></div>
+  <dialog id="guide" aria-labelledby="guide-title" class="panel padded">
+    <div class="row"><h2 id="guide-title">Using CraftLedger</h2><button aria-label="Close" id="close" data-icon="close"></button></div>
+    <h3>Recipes</h3><p>Select a recipe and set the number of crafting operations. Expand a reagent to see the price levels used. Stars mark favourites for this session.</p>
+    <h3>Shopping list</h3><p>Add recipes to price shared materials together. Totals cover reported reagents available from the regional commodity Auction House. Missing prices and unreported materials make the estimate incomplete.</p>
+    <h3>Levelling</h3><p>Every route is conditional on your rules. Gains are fixed and the final craft may pass the target. Random skill-ups, inventory, vendors and crafting bonuses are excluded.</p>
+    <p>Refresh checks the server cache. Prices may change before purchase. Icons are illustrative. Lists, favourites and rules reset on page reload.</p>
+  </dialog>
+</body>
+</html>
