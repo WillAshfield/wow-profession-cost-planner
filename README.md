@@ -1,13 +1,102 @@
 # WoW Profession Cost Planner
 
-Milestone 6 checks [levelling goals](#levelling-goals) against Blizzard's reported skill limits
-for *World of Warcraft: Midnight* Alchemy. The latest [skill-up data audit](docs/levelling.md)
-found the tier limits but could not verify how often a recipe grants skill points or how many
-it awards. The planner can calculate the skill gap. Craft counts still come from the user.
+Milestone 7 finds the cheapest fully purchasable [levelling route](#conditional-levelling-routes)
+for *World of Warcraft: Midnight* Alchemy under **your supplied skill rules**. Every result is
+conditional. The [skill-up data audit](docs/levelling.md) confirmed the tier limits but could
+not verify recipe eligibility, skill gains or probabilities. You can still
+[check a goal](#levelling-goals) without making any assumptions.
 
 To estimate EU commodity Auction House costs, request a [single recipe](#recipe-cost) or a
 [combined shopping list](#multi-recipe-shopping-list). Both use the dynamically discovered
 catalogue and quantity-aware prices. Shared shopping list reagents draw from the same supply.
+
+## Conditional levelling routes
+
+`POST /api/professions/alchemy/midnight/levelling/route`
+
+1. Get recipe IDs from `GET /api/professions/alchemy/midnight/recipes` and check the tier
+   limits with [GET levelling](#levelling-goals).
+2. Specify which recipes you can craft and the fixed number of skill points you assume
+   each craft grants. Only the rules in this request apply. The server saves no rules.
+3. Submit the scenario below with your own IDs, levels and gains. You can also use
+   [Swagger UI](http://127.0.0.1:8000/docs) with the local server running.
+
+This example uses synthetic recipe IDs and hypothetical gains. Save the edited request
+as `route.json`.
+
+```json
+{
+  "current_skill": 1,
+  "target_skill": 3,
+  "rules": [
+    {"recipe_id": 10, "min_skill": 1, "max_skill": 1, "skill_gain": 1},
+    {"recipe_id": 11, "min_skill": 2, "max_skill": 2, "skill_gain": 1}
+  ]
+}
+```
+
+```bash
+curl -fsS -H "Content-Type: application/json" --data-binary @route.json \
+  http://127.0.0.1:8000/api/professions/alchemy/midnight/levelling/route
+```
+
+```powershell
+$url = "http://127.0.0.1:8000/api/professions/alchemy/midnight/levelling/route"
+Invoke-RestMethod -Uri $url -Method Post -ContentType "application/json" -InFile route.json |
+    ConvertTo-Json -Depth 12
+```
+
+Each rule applies when the skill **before** a craft is between `min_skill` and `max_skill`,
+inclusive. Different recipes can compete at the same skill. Use disjoint intervals for
+different gains on the same recipe. The route ends as soon as skill reaches or exceeds
+the target. The last craft can overshoot the target up to the tier cap.
+
+All fields are required. Use JSON integers, positive recipe IDs and gains, and ordered
+skill ranges within the reported tier limits. Supply up to 128 rules. An empty array is
+valid only if the target is already reached. Invalid requests return HTTP 422. A recipe
+outside the catalogue returns HTTP 404, even if its rule would never be used.
+
+### Reading the result
+
+Every result echoes the `scenario` and includes `conditional: true` and
+`rule_source: "user_supplied"`. For example, suppose each craft above needs one unit of
+the same herb. With one unit at 100 copper and one at 200, the response includes
+
+```json
+{
+  "conditional": true,
+  "rule_source": "user_supplied",
+  "status": "optimal",
+  "steps": [
+    {"recipe_id": 10, "recipe_name": "Potion 10", "skill_before": 1, "skill_after": 2, "cost_copper": 100},
+    {"recipe_id": 11, "recipe_name": "Potion 11", "skill_before": 2, "skill_after": 3, "cost_copper": 200}
+  ],
+  "total_crafts": 2,
+  "total_cost_copper": 300,
+  "formatted_total_cost": "3s 0c"
+}
+```
+
+The optimiser compares complete routes using one regional commodity snapshot. Each step
+pays the additional cost after earlier purchases. A more expensive first craft can save
+scarce reagents for later. The step costs sum to the [combined shopping list](#multi-recipe-shopping-list)
+returned in `shopping_list`. Equal costs favour fewer crafts, then the lexicographically
+smallest sequence of recipe IDs.
+
+| Status | Meaning under the supplied assumptions |
+| --- | --- |
+| `optimal` | Cheapest fully supplied route among the eligible recipes with reported reagents. |
+| `target_reached` | No crafts or purchases needed. Both totals are zero. |
+| `missing_skill_bounds` | The catalogue lacks at least one skill limit. |
+| `no_skill_path` | The rules cannot take the starting skill to the target. |
+| `missing_reagents` | Every possible path needs a recipe without reported reagents. |
+| `insufficient_supply` | No path with known reagents can be fully purchased from this snapshot. |
+| `search_limit_reached` | The gap exceeds 500 points or the search needs more than 50,000 craft transitions. Try a smaller goal or fewer alternatives. |
+
+For the last five statuses the API returns HTTP 200 with empty steps, null totals and
+no shopping list. It never reports a partial search as optimal. Check
+`recipes_without_reagents` for excluded recipes, even on success. The response includes
+`catalogue_fetched_at` and, when pricing was needed, `auction_snapshot_fetched_at` in UTC.
 
 ## Levelling goals
 
@@ -537,8 +626,8 @@ git diff --check
 
 ## Current limitations
 
-- Shopping lists cover the recipes and craft counts you choose. Route optimisation needs
-  verified recipe progression data. See [what remains unknown](docs/levelling.md#what-remains-unknown).
+- Routes assume each eligible craft always grants the supplied gain. They cannot predict
+  random skill-ups or verify your unlocks. See [what remains unknown](docs/levelling.md#what-remains-unknown).
 - The planner does not account for inventory, vendor prices, specialization, multicraft, or
   resourcefulness. It does not calculate a cost per finished item.
 - Blizzard's recipe endpoint may omit crafted quantity or other in-game crafting details; no
