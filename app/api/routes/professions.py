@@ -27,6 +27,7 @@ from app.exceptions import (
 from app.services.auction_cache import AuctionSnapshotCache
 from app.services.profession_data import ProfessionDataService
 from app.services.recipe_cost import get_recipe_cost
+from app.services.shopping_list import get_shopping_list
 
 router = APIRouter(prefix="/api/professions/alchemy/midnight", tags=["professions"])
 
@@ -107,12 +108,11 @@ class RecipeDetailResponse(BaseModel):
     fetched_at: datetime
 
 
-class ReagentCostResponse(BaseModel):
+class PricedReagentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     item_id: int = Field(gt=0)
     item_name: str
-    quantity_per_craft: int = Field(gt=0)
     required_quantity: int = Field(gt=0)
     fulfilled_quantity: int = Field(ge=0)
     missing_quantity: int = Field(ge=0)
@@ -122,24 +122,72 @@ class ReagentCostResponse(BaseModel):
     price_levels_used: list[PriceLevelUsedResponse]
 
 
-class RecipeCostResponse(BaseModel):
+class ReagentCostResponse(PricedReagentResponse):
+    quantity_per_craft: int = Field(gt=0)
+
+
+class CostEstimateResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    recipe_id: int = Field(gt=0)
-    recipe_name: str
     region: str
-    crafts: int = Field(gt=0)
-    crafted_quantity: CraftedQuantityResponse | None
     availability: RecipeAvailability
-    reagents: list[ReagentCostResponse]
     known_subtotal_copper: int = Field(ge=0, description="Sum of available supply costs.")
     formatted_known_subtotal: str
     total_cost_copper: int | None = Field(ge=0, description="Only available for full pricing.")
     formatted_total_cost: str | None
     auction_snapshot_fetched_at: datetime | None = Field(
-        description="UTC snapshot time, or null when the recipe reports no reagents."
+        description="UTC snapshot time, or null when no reagents are reported."
     )
+
+
+class RecipeCostResponse(CostEstimateResponse):
+    recipe_id: int = Field(gt=0)
+    recipe_name: str
+    crafts: int = Field(gt=0)
+    crafted_quantity: CraftedQuantityResponse | None
+    reagents: list[ReagentCostResponse]
     recipe_fetched_at: datetime
+
+
+class RecipeSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    recipe_id: int = Field(gt=0, description="Blizzard recipe ID from the catalogue")
+    crafts: int = Field(default=1, gt=0, description="Number of crafting operations")
+
+
+class ShoppingListRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recipes: list[RecipeSelection] = Field(min_length=1)
+
+
+class ShoppingListRecipeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    recipe_id: int = Field(gt=0)
+    recipe_name: str
+    crafts: int = Field(gt=0)
+    crafted_quantity: CraftedQuantityResponse | None
+    has_reagents: bool = Field(description="Whether Blizzard reported reagents for this recipe.")
+    recipe_fetched_at: datetime
+
+
+class ReagentContributionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    recipe_id: int = Field(gt=0)
+    quantity_per_craft: int = Field(gt=0)
+    required_quantity: int = Field(gt=0)
+
+
+class ShoppingListReagentResponse(PricedReagentResponse):
+    contributions: list[ReagentContributionResponse]
+
+
+class ShoppingListResponse(CostEstimateResponse):
+    recipes: list[ShoppingListRecipeResponse]
+    reagents: list[ShoppingListReagentResponse]
 
 
 def get_profession_service(request: Request) -> ProfessionDataService:
@@ -270,3 +318,29 @@ async def midnight_alchemy_recipe_cost(
     except (BlizzardError, ProfessionDataError) as error:
         raise _translate_error(error, data_name="Blizzard data") from None
     return RecipeCostResponse.model_validate(cost)
+
+
+@router.post(
+    "/shopping-list",
+    response_model=ShoppingListResponse,
+    summary="Price a combined Midnight Alchemy shopping list",
+    description=(
+        "Combines repeated recipe IDs, then prices each shared reagent once against a single "
+        "commodity snapshot. A complete total requires every recipe to report reagents and "
+        "every required unit to be available. The list is calculated without saving it."
+    ),
+)
+async def midnight_alchemy_shopping_list(
+    selection: ShoppingListRequest,
+    service: Annotated[ProfessionDataService, Depends(get_profession_service)],
+    cache: Annotated[AuctionSnapshotCache, Depends(get_snapshot_cache)],
+) -> ShoppingListResponse:
+    try:
+        result = await get_shopping_list(
+            recipes=((row.recipe_id, row.crafts) for row in selection.recipes),
+            profession_service=service,
+            snapshot_cache=cache,
+        )
+    except (BlizzardError, ProfessionDataError) as error:
+        raise _translate_error(error, data_name="Blizzard data") from None
+    return ShoppingListResponse.model_validate(result)

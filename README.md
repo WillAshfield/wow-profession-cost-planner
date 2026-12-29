@@ -1,10 +1,10 @@
 # WoW Profession Cost Planner
 
-Milestone 4 estimates the cost of buying all the reagents for one *World of Warcraft: Midnight*
-Alchemy recipe on the EU commodity Auction House. Choose a recipe from the
-[Midnight Alchemy catalogue](#profession-discovery-and-recipe-data) and specify how many times
-to craft it. The [recipe cost endpoint](#recipe-cost) shows what you can buy, what is missing,
-and how much each price level contributes to the estimate.
+Milestone 5 builds a [combined shopping list](#multi-recipe-shopping-list) for *World of Warcraft:
+Midnight* Alchemy recipes using EU commodity Auction House prices. Select recipes and craft
+counts to see how much of each reagent you need, which quantities are available and how much
+they cost. Shared reagents draw from the same supply. Milestone 4's
+[single-recipe estimate](#recipe-cost) remains available.
 
 The planner uses the dynamically discovered recipes from Milestone 3 and the quantity-aware
 auction quotes from Milestone 2. The longer-term goal is to plan an Alchemy leveling route.
@@ -85,6 +85,68 @@ The endpoint returns HTTP 200 for all four states. Invalid parameters return 422
 outside the catalogue returns 404 before any auction lookup. Authentication failures, malformed
 responses, and upstream service errors return 502. Blizzard timeouts return 504. A failed refresh
 returns an error even if a previous snapshot exists.
+
+## Multi-recipe shopping list
+
+`POST /api/professions/alchemy/midnight/shopping-list`
+
+Send a JSON object containing a nonempty `recipes` array. Each entry requires a positive integer
+`recipe_id` from the catalogue. The optional positive integer `crafts` defaults to one. The
+endpoint rejects extra fields, numeric strings, booleans and fractional values with HTTP 422.
+An unknown recipe rejects the entire list with HTTP 404 before any recipe detail or auction
+request. The server calculates the list on demand and does not save it.
+
+This synthetic example requests three crafts of recipe 10 and one of recipe 11.
+
+```json
+{
+  "recipes": [
+    {"recipe_id": 10, "crafts": 2},
+    {"recipe_id": 11},
+    {"recipe_id": 10}
+  ]
+}
+```
+
+The planner adds repeated craft counts before loading each recipe once. It groups reagent
+requirements by item ID and buys the combined quantity from one snapshot, cheapest first.
+For example, suppose recipe 10 needs two herbs per craft and recipe 11 needs one. The list
+requires seven herbs. With three at 100 copper and four at 125, the total is **800 copper**.
+Adding the prices of two separate quotes could count the cheaper supply twice.
+
+The response lists `recipes` by ID with their combined craft counts, reported yields,
+`recipe_fetched_at` times and `has_reagents` flags. Each row in `reagents` shows the recipe
+`contributions` and the purchase breakdown. Here is the reagent row for the example.
+
+```json
+{
+  "item_id": 100,
+  "item_name": "Shared Herb",
+  "contributions": [
+    {"recipe_id": 10, "quantity_per_craft": 2, "required_quantity": 6},
+    {"recipe_id": 11, "quantity_per_craft": 1, "required_quantity": 1}
+  ],
+  "required_quantity": 7,
+  "fulfilled_quantity": 7,
+  "missing_quantity": 0,
+  "availability": "full",
+  "known_subtotal_copper": 800,
+  "formatted_known_subtotal": "8s 0c",
+  "price_levels_used": [
+    {"unit_price_copper": 100, "quantity_taken": 3, "subtotal_copper": 300},
+    {"unit_price_copper": 125, "quantity_taken": 4, "subtotal_copper": 500}
+  ]
+}
+```
+
+The list uses the [recipe cost](#recipe-cost) totals and availability states. If only five of
+the seven herbs were available at those prices, the subtotal would be 550 copper, two units
+would be missing and the total would be `null`. No supply is assigned to a particular recipe.
+
+If a recipe has `has_reagents: false`, the full cost is unknown. The planner still quotes
+reported materials and returns `partial` if any units are available or `unavailable` if none
+are available. If every recipe lacks reagent data, the list returns `no_reagents` and skips the
+auction lookup. Upstream failures return the same errors as the single-recipe endpoint.
 
 ## Auction snapshot cache
 
@@ -342,6 +404,36 @@ herbs missing. Only the cost of the six available herbs is known.
 }
 ```
 
+### Request a combined shopping list
+
+In PowerShell, use two distinct IDs from the catalogue fetched above.
+
+```powershell
+$midnight = "http://127.0.0.1:8000/api/professions/alchemy/midnight"
+$ids = $catalogue.categories.recipes.recipe_id | Sort-Object -Unique | Select-Object -First 2
+$body = @{
+    recipes = @(
+        @{ recipe_id = $ids[0]; crafts = 2 }
+        @{ recipe_id = $ids[1] }
+    )
+} | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Method Post -Uri "$midnight/shopping-list" -ContentType "application/json" `
+    -Body $body | ConvertTo-Json -Depth 10
+```
+
+With curl in Bash, use the same catalogue to build the JSON request.
+
+```bash
+midnight="http://127.0.0.1:8000/api/professions/alchemy/midnight"
+body=$(curl -fsS "$midnight/recipes" | python -c '
+import json, sys
+categories = json.load(sys.stdin)["categories"]
+a, b = sorted({r["recipe_id"] for c in categories for r in c["recipes"]})[:2]
+print(json.dumps({"recipes": [{"recipe_id": a, "crafts": 2}, {"recipe_id": b}]}))
+')
+curl -fsS -H "Content-Type: application/json" -d "$body" "$midnight/shopping-list"
+```
+
 ### Quote a single commodity
 
 Request a quote by Blizzard item ID and positive quantity:
@@ -400,7 +492,7 @@ git diff --check
 
 ## Current limitations
 
-- Estimates cover one recipe at a time. There is no multi-recipe shopping list, leveling route,
+- Shopping lists cover the recipes and craft counts you choose. There is no leveling route,
   recipe recommendation, or skill-up probability model.
 - The planner does not account for inventory, vendor prices, specialization, multicraft, or
   resourcefulness. It does not calculate a cost per finished item.
@@ -419,8 +511,9 @@ Automated tests are fully mocked and do not contact Blizzard. For an optional li
 the local environment, start Uvicorn, and run the profession requests above. Choose a recipe with
 reagents and compare its costs for one and three crafts. Required quantities should triple.
 Prices may change across levels. Check that both requests used the same auction timestamp and
-that incomplete estimates have null totals. Do not print the local `.env`, access tokens, or
-complete raw Blizzard payloads.
+that incomplete estimates have null totals. For a shopping list, check that each item's required
+quantity equals the sum of its contributions and each price level is consumed only once.
+Do not print the local `.env`, access tokens, or complete raw Blizzard payloads.
 
 If Blizzard's live response differs structurally, stop rather than broadening the implementation.
 Record only the endpoint, HTTP status, and the names/types of the smallest relevant fields (never
