@@ -1,15 +1,13 @@
 # WoW Profession Cost Planner
 
-This portfolio project will eventually estimate the materials and live Auction House cost needed
-to level Alchemy in *World of Warcraft: Midnight* on the EU region.
+Milestone 4 estimates the cost of buying all the reagents for one *World of Warcraft: Midnight*
+Alchemy recipe on the EU commodity Auction House. Choose a recipe from the
+[Midnight Alchemy catalogue](#profession-discovery-and-recipe-data) and specify how many times
+to craft it. The [recipe cost endpoint](#recipe-cost) shows what you can buy, what is missing,
+and how much each price level contributes to the estimate.
 
-Milestone 3 adds a normalized profession-data layer that dynamically discovers Alchemy and its
-Midnight Alchemy skill tier, lists the tier's recipe catalogue, and returns individual recipe and
-reagent details. Milestone 2's regional commodity auctions remain available as a normalized,
-quantity-aware pricing snapshot.
-
-This milestone does **not** combine recipes with Auction House prices or calculate a leveling route,
-shopping list, recommended craft sequence, skill-up probability, or cheapest path.
+The planner uses the dynamically discovered recipes from Milestone 3 and the quantity-aware
+auction quotes from Milestone 2. The longer-term goal is to plan an Alchemy leveling route.
 
 ## Profession discovery and recipe data
 
@@ -48,7 +46,45 @@ units uses all five 10-gold units and ten 12-gold units. The estimated total is 
 snapshot contains fewer units than requested, the quote is `partial`; if it contains none, the quote
 is `unavailable`.
 
-All prices and calculations use integer copper amounts. Floating-point currency is never used.
+All prices and calculations use integer copper. One silver is 100 copper and one gold is 10,000
+copper. Formatted strings such as `170g 0s 0c` are for display only.
+
+## Recipe cost
+
+`GET /api/professions/alchemy/midnight/recipes/{recipe_id}/cost?crafts=1`
+
+| Parameter | Location | Meaning |
+| --- | --- | --- |
+| `recipe_id` | Path | Required positive integer from the current Midnight Alchemy catalogue. |
+| `crafts` | Query | Positive integer number of crafting operations. Defaults to `1`. |
+
+The planner assumes you need to buy every reported reagent. It combines duplicate item IDs,
+then prices `quantity_per_craft × crafts` units of each item once against the same snapshot.
+Each `price_levels_used` entry shows the quantity taken at that unit price and its subtotal.
+The recipe's `crafted_quantity` is preserved as a fixed value, a range, or `null`. It has no
+effect on reagent requirements.
+
+| Recipe availability | Meaning | `total_cost_copper` |
+| --- | --- | --- |
+| `full` | Every required unit is available. | Sum of all reagent costs |
+| `partial` | Some units can be purchased, but at least one unit is missing. | `null` |
+| `unavailable` | No required units are available in this snapshot. | `null` |
+| `no_reagents` | Blizzard reported no reagents. The auction lookup is skipped. | `null` |
+
+Each reagent uses the first three states. Its `fulfilled_quantity` plus `missing_quantity` equals
+`required_quantity`. The recipe's `known_subtotal_copper` covers only fulfilled units. It is zero
+when nothing can be priced. Only `full` supplies both `total_cost_copper` and `formatted_total_cost`.
+For `no_reagents`, the zero subtotal gives no evidence that crafting is free. A missing listing
+alone tells us nothing about other ways to obtain the material.
+
+`recipe_fetched_at` records when the app fetched the recipe detail. `auction_snapshot_fetched_at`
+records when it fetched the commodity data and is null for `no_reagents`. Both timestamps use
+UTC. They can differ because each cache has its own lifetime.
+
+The endpoint returns HTTP 200 for all four states. Invalid parameters return 422. A recipe
+outside the catalogue returns 404 before any auction lookup. Authentication failures, malformed
+responses, and upstream service errors return 502. Blizzard timeouts return 504. A failed refresh
+returns an error even if a previous snapshot exists.
 
 ## Auction snapshot cache
 
@@ -77,7 +113,8 @@ the next request retries the refresh. Profession cache state never enters the Au
 ## Requirements
 
 - Python 3.12
-- Blizzard API client credentials from the Blizzard Developer Portal
+- Blizzard API client credentials from the Blizzard Developer Portal for live requests.
+  Automated tests run without credentials.
 
 ## Windows setup
 
@@ -140,7 +177,7 @@ $catalogue | ConvertTo-Json -Depth 10
 Select a recipe ID from the returned catalogue, then request its detail:
 
 ```powershell
-$recipeId = $catalogue.categories[0].recipes[0].recipe_id
+$recipeId = $catalogue.categories.recipes.recipe_id | Select-Object -First 1
 Invoke-RestMethod `
     "http://127.0.0.1:8000/api/professions/alchemy/midnight/recipes/$recipeId" |
     ConvertTo-Json -Depth 10
@@ -207,7 +244,105 @@ An individual recipe response has this shape:
 }
 ```
 
-IDs and names above are illustrative response shapes, not hard-coded implementation data.
+The example IDs, names, prices and timestamps in this guide are synthetic.
+
+### Estimate recipe costs
+
+In PowerShell, use the `$recipeId` selected above. Omit `crafts` for a single craft.
+
+```powershell
+$recipes = "http://127.0.0.1:8000/api/professions/alchemy/midnight/recipes"
+Invoke-RestMethod "$recipes/$recipeId/cost" | ConvertTo-Json -Depth 10
+Invoke-RestMethod "$recipes/$recipeId/cost?crafts=3" | ConvertTo-Json -Depth 10
+```
+
+With curl in Bash, select the first recipe from a nonempty category using Python.
+
+```bash
+recipes="http://127.0.0.1:8000/api/professions/alchemy/midnight/recipes"
+recipe_id=$(curl -fsS "$recipes" | python -c '
+import json, sys
+categories = json.load(sys.stdin)["categories"]
+print(next(r["recipe_id"] for c in categories for r in c["recipes"]))
+')
+curl -fsS "$recipes/$recipe_id/cost?crafts=3"
+```
+
+**Full pricing.** Three crafts of the example potion require six herbs. Two cost 100 copper
+each and the next four cost 125 copper each, for a total of 700 copper.
+
+```json
+{
+  "recipe_id": 50000,
+  "recipe_name": "Example Potion",
+  "region": "eu",
+  "crafts": 3,
+  "crafted_quantity": {"value": 1, "minimum": null, "maximum": null},
+  "availability": "full",
+  "reagents": [
+    {
+      "item_id": 60000,
+      "item_name": "Example Herb",
+      "quantity_per_craft": 2,
+      "required_quantity": 6,
+      "fulfilled_quantity": 6,
+      "missing_quantity": 0,
+      "availability": "full",
+      "known_subtotal_copper": 700,
+      "formatted_known_subtotal": "7s 0c",
+      "price_levels_used": [
+        {"unit_price_copper": 100, "quantity_taken": 2, "subtotal_copper": 200},
+        {"unit_price_copper": 125, "quantity_taken": 4, "subtotal_copper": 500}
+      ]
+    }
+  ],
+  "known_subtotal_copper": 700,
+  "formatted_known_subtotal": "7s 0c",
+  "total_cost_copper": 700,
+  "formatted_total_cost": "7s 0c",
+  "auction_snapshot_fetched_at": "2026-07-16T12:15:00Z",
+  "recipe_fetched_at": "2026-07-16T12:00:00Z"
+}
+```
+
+**Incomplete pricing.** Requesting `?crafts=4` against that same six-unit snapshot leaves two
+herbs missing. Only the cost of the six available herbs is known.
+
+```json
+{
+  "recipe_id": 50000,
+  "recipe_name": "Example Potion",
+  "region": "eu",
+  "crafts": 4,
+  "crafted_quantity": {"value": 1, "minimum": null, "maximum": null},
+  "availability": "partial",
+  "reagents": [
+    {
+      "item_id": 60000,
+      "item_name": "Example Herb",
+      "quantity_per_craft": 2,
+      "required_quantity": 8,
+      "fulfilled_quantity": 6,
+      "missing_quantity": 2,
+      "availability": "partial",
+      "known_subtotal_copper": 700,
+      "formatted_known_subtotal": "7s 0c",
+      "price_levels_used": [
+        {"unit_price_copper": 100, "quantity_taken": 2, "subtotal_copper": 200},
+        {"unit_price_copper": 125, "quantity_taken": 4, "subtotal_copper": 500}
+      ]
+    }
+  ],
+  "known_subtotal_copper": 700,
+  "formatted_known_subtotal": "7s 0c",
+  "total_cost_copper": null,
+  "formatted_total_cost": null,
+  "auction_snapshot_fetched_at": "2026-07-16T12:15:00Z",
+  "recipe_fetched_at": "2026-07-16T12:00:00Z"
+}
+```
+
+### Quote a single commodity
 
 Request a quote by Blizzard item ID and positive quantity:
 
@@ -252,18 +387,23 @@ only safe summaries and calculated quote data, never the complete Auction House 
 
 ## Quality checks
 
-The test suite uses fake credentials and mocked HTTP calls; it never makes real Blizzard requests:
+Run these commands from the repository root with the development environment activated.
+Tests use synthetic data and mocked clients and never contact Blizzard.
 
 ```powershell
-pytest
+python -m pytest
 ruff check .
 ruff format --check .
+python -m pip check
+git diff --check
 ```
 
 ## Current limitations
 
-- Recipe reagents are not connected to Auction House quotes or aggregated into a shopping list.
-- No leveling route, recommended recipe sequence, craft-count model, or skill-up probability exists.
+- Estimates cover one recipe at a time. There is no multi-recipe shopping list, leveling route,
+  recipe recommendation, or skill-up probability model.
+- The planner does not account for inventory, vendor prices, specialization, multicraft, or
+  resourcefulness. It does not calculate a cost per finished item.
 - Blizzard's recipe endpoint may omit crafted quantity or other in-game crafting details; no
   third-party source is used to fill gaps.
 - Category IDs are null when Blizzard does not supply them.
@@ -276,8 +416,11 @@ ruff format --check .
 ## Manual live-data verification
 
 Automated tests are fully mocked and do not contact Blizzard. For an optional live check, activate
-the local environment, start Uvicorn, and run the three profession requests above. Do not print the
-local `.env`, access tokens, or complete raw Blizzard payloads.
+the local environment, start Uvicorn, and run the profession requests above. Choose a recipe with
+reagents and compare its costs for one and three crafts. Required quantities should triple.
+Prices may change across levels. Check that both requests used the same auction timestamp and
+that incomplete estimates have null totals. Do not print the local `.env`, access tokens, or
+complete raw Blizzard payloads.
 
 If Blizzard's live response differs structurally, stop rather than broadening the implementation.
 Record only the endpoint, HTTP status, and the names/types of the smallest relevant fields (never

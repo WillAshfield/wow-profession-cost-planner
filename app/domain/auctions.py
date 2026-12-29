@@ -9,6 +9,8 @@ from typing import Literal
 
 from app.domain.currency import format_copper
 
+PurchaseAvailability = Literal["full", "partial", "unavailable"]
+
 
 def _is_integer(value: object) -> bool:
     return type(value) is int
@@ -70,7 +72,7 @@ class PurchaseQuote:
     requested_quantity: int
     fulfilled_quantity: int
     missing_quantity: int
-    availability: Literal["full", "partial", "unavailable"]
+    availability: PurchaseAvailability
     total_cost_copper: int
     formatted_total_cost: str
     fetched_at: datetime
@@ -174,7 +176,7 @@ def calculate_purchase_quote(
 
     fulfilled_quantity = requested_quantity - remaining
     if fulfilled_quantity == requested_quantity:
-        availability: Literal["full", "partial", "unavailable"] = "full"
+        availability: PurchaseAvailability = "full"
     elif fulfilled_quantity:
         availability = "partial"
     else:
