@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "wow-profession-cost-planner"
-version = "0.5.0"
-description = "Midnight Alchemy recipe and shopping list estimates using EU commodity prices."
+version = "0.6.0"
+description = "Midnight Alchemy skill validation, recipe costs and shopping lists for the EU region."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

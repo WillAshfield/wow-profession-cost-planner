@@ -55,3 +55,7 @@ class InvalidProfessionDataError(ProfessionDataError):
 
 class RecipeNotInCatalogueError(ProfessionDataError):
     """A recipe does not belong to the target profession catalogue."""
+
+
+class InvalidSkillGoalError(ApplicationError):
+    """A requested skill range is incomplete, reversed or outside the target tier."""

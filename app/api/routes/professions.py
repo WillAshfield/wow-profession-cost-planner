@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.routes.auctions import PriceLevelUsedResponse, get_snapshot_cache
 from app.domain.auctions import PurchaseAvailability
+from app.domain.levelling import LevellingStatus, SkillGoal, assess_levelling
 from app.domain.professions import ProfessionCatalogue, RecipeDetail
 from app.domain.recipe_cost import RecipeAvailability
 from app.exceptions import (
@@ -19,6 +20,7 @@ from app.exceptions import (
     BlizzardTimeoutError,
     BlizzardUpstreamError,
     InvalidProfessionDataError,
+    InvalidSkillGoalError,
     ProfessionDataError,
     RecipeNotInCatalogueError,
     TargetProfessionNotFoundError,
@@ -65,6 +67,24 @@ class ProfessionSummaryResponse(BaseModel):
     recipe_count: int = Field(ge=0)
     fetched_at: datetime
     cache_ttl_seconds: int = Field(gt=0)
+
+
+class LevellingResponse(BaseModel):
+    profession_id: int = Field(gt=0)
+    profession_name: str
+    skill_tier_id: int = Field(gt=0)
+    skill_tier_name: str
+    region: str
+    minimum_skill_level: int | None = Field(ge=0)
+    maximum_skill_level: int | None = Field(ge=0)
+    current_skill: int | None = Field(ge=0)
+    target_skill: int | None = Field(ge=0)
+    status: LevellingStatus
+    skill_points_needed: int | None = Field(ge=0, description="Target minus current skill.")
+    estimated_crafts: int | None = Field(
+        ge=0, description="Zero at the target. Otherwise unknown without verified skill gains."
+    )
+    fetched_at: datetime
 
 
 class ProfessionCatalogueResponse(BaseModel):
@@ -264,6 +284,43 @@ async def midnight_alchemy_summary(
         recipe_count=catalogue.recipe_count,
         fetched_at=catalogue.fetched_at,
         cache_ttl_seconds=service.ttl_seconds,
+    )
+
+
+@router.get(
+    "/levelling",
+    response_model=LevellingResponse,
+    summary="Check a Midnight Alchemy skill goal",
+    description=(
+        "Omit both levels to inspect the tier limits, or provide both to validate a goal. "
+        "The reported skill gap does not establish the number of crafting operations."
+    ),
+)
+async def midnight_alchemy_levelling(
+    service: Annotated[ProfessionDataService, Depends(get_profession_service)],
+    current_skill: Annotated[int | None, Query(ge=0)] = None,
+    target_skill: Annotated[int | None, Query(ge=0)] = None,
+) -> LevellingResponse:
+    try:
+        goal = SkillGoal(current_skill, target_skill)
+        catalogue = await _catalogue(service)
+        assessment = assess_levelling(catalogue, goal)
+    except InvalidSkillGoalError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    return LevellingResponse(
+        profession_id=catalogue.profession_id,
+        profession_name=catalogue.profession_name,
+        skill_tier_id=catalogue.skill_tier_id,
+        skill_tier_name=catalogue.skill_tier_name,
+        region=catalogue.region,
+        minimum_skill_level=catalogue.minimum_skill_level,
+        maximum_skill_level=catalogue.maximum_skill_level,
+        current_skill=current_skill,
+        target_skill=target_skill,
+        status=assessment.status,
+        skill_points_needed=assessment.skill_points_needed,
+        estimated_crafts=assessment.estimated_crafts,
+        fetched_at=catalogue.fetched_at,
     )
 
 

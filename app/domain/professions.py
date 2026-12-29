@@ -79,10 +79,18 @@ class ProfessionCatalogue:
     region: str
     categories: tuple[ProfessionCategory, ...]
     fetched_at: datetime
+    minimum_skill_level: int | None = None
+    maximum_skill_level: int | None = None
 
     def __post_init__(self) -> None:
         if self.fetched_at.tzinfo is None or self.fetched_at.utcoffset() is None:
             raise ValueError("fetched_at must be timezone-aware")
+        minimum, maximum = self.minimum_skill_level, self.maximum_skill_level
+        for level in (minimum, maximum):
+            if level is not None and (type(level) is not int or level < 0):
+                raise InvalidProfessionDataError("Blizzard returned an invalid skill level.")
+        if minimum is not None and maximum is not None and minimum > maximum:
+            raise InvalidProfessionDataError("Blizzard returned reversed skill tier bounds.")
 
     @property
     def recipe_ids(self) -> frozenset[int]:
@@ -265,6 +273,8 @@ def normalize_catalogue(
         region=region,
         categories=categories,
         fetched_at=fetched_at.astimezone(UTC),
+        minimum_skill_level=skill_tier_document.get("minimum_skill_level"),
+        maximum_skill_level=skill_tier_document.get("maximum_skill_level"),
     )
 
 

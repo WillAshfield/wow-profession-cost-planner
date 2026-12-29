@@ -7,7 +7,11 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.clients.blizzard import BlizzardClient
-from app.exceptions import BlizzardUpstreamError, RecipeNotInCatalogueError
+from app.exceptions import (
+    BlizzardUpstreamError,
+    InvalidProfessionDataError,
+    RecipeNotInCatalogueError,
+)
 from app.services.profession_data import ProfessionDataService
 
 
@@ -79,6 +83,29 @@ async def test_catalogue_is_fetched_then_reused_within_ttl_and_refreshes_after_e
     second = await target.get_catalogue()
     assert second is not first
     assert client.get_profession_index.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_skill_bounds_refresh_with_catalogue_and_invalid_refresh_is_not_served() -> None:
+    client = fake_client()
+    clock = Clock()
+    target = service(client, clock)
+    tier = client.get_profession_skill_tier.return_value
+    tier.update(minimum_skill_level=2, maximum_skill_level=70)
+    first = await target.get_catalogue()
+    assert (first.minimum_skill_level, first.maximum_skill_level) == (2, 70)
+    tier["maximum_skill_level"] = 1
+    assert await target.get_catalogue() is first
+    clock.advance(10)
+    with pytest.raises(InvalidProfessionDataError):
+        await target.get_catalogue()
+    assert target.current_catalogue is first
+    tier["maximum_skill_level"] = 85
+    refreshed = await target.get_catalogue()
+    assert refreshed.maximum_skill_level == 85
+    assert refreshed.fetched_at == clock.utc()
+    assert client.get_profession_skill_tier.await_count == 3
+    client.get_recipe.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -70,7 +70,7 @@ def create_app(
 
     application = FastAPI(
         title="WoW Profession Cost Planner",
-        version="0.5.0",
+        version="0.6.0",
         lifespan=lifespan,
     )
     application.include_router(health_router)
