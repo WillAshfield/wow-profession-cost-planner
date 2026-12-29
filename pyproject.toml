@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "wow-profession-cost-planner"
-version = "0.7.0"
-description = "Conditional Midnight Alchemy route planning with EU commodity purchase costs."
+version = "0.8.0"
+description = "Interactive Midnight Alchemy recipe, shopping list and levelling cost planner."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+browser = ["playwright>=1.49,<2"]
 dev = [
     "pytest>=8.3,<9.0",
     "pytest-asyncio>=0.24,<1.0",
