@@ -32,6 +32,7 @@ def test_planner_is_same_origin_and_does_not_fetch_data_to_serve_html() -> None:
     ("name", "mime"),
     [
         ("app.js", "javascript"),
+        ("addon.js", "javascript"),
         ("view.js", "javascript"),
         ("styles.css", "text/css"),
         ("mark.svg", "image/svg+xml"),

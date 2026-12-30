@@ -1,7 +1,57 @@
 # WoW Profession Cost Planner
 
-Milestone 8 adds **CraftLedger**, an interactive *World of Warcraft: Midnight* Alchemy
-planner. [Start FastAPI](#run-and-manually-test) and open the
+**Milestone 8 — CraftLedger in-game addon for WoW Retail.** Import a Midnight Alchemy
+plan, compare your bags with the required materials and tick off crafts as you play.
+The existing web planner calculates prices and routes. Milestone 9 remains deployment
+and production hardening.
+
+## Install and test the addon
+
+1. Exit WoW. Extract `CraftLedger.zip` into `World of Warcraft/_retail_/Interface/AddOns/`.
+   From a source checkout, copy the [CraftLedger folder](addon/CraftLedger/) there instead.
+   Verify that `AddOns/CraftLedger/CraftLedger.toc` exists without an extra nesting level.
+2. Launch Retail, enable **CraftLedger** in **AddOns** on character selection, and log in.
+   Type `/craftledger` or `/clp` in chat. Drag the panel to move it. Escape closes it.
+3. If the package includes a sample, click **Try example** then **Import plan**.
+   This uses a dated snapshot and hypothetical skill rules. No server is needed.
+4. Open **Materials**. The first number is in bags and the second is required.
+   A question mark means the client could not provide a count. The estimate covers
+   all requested units, regardless of inventory or checkmarks.
+5. Click a material to mark it complete. For conditional routes, use **Route** and
+   check off steps in order. Click the most recently completed step to undo it.
+   Ordinary plans show **Crafts** with a row for each selected recipe.
+6. Type `/reload`, then `/clp`. The same plan and progress should reappear. WoW stores
+   one plan per character. A successful import replaces that character's previous plan.
+
+### Import your own plan
+
+Open the web planner and choose **Export to WoW** under an estimate or successful route.
+Click **Copy plan code** or select the text and copy manually. In the game, open
+`/clp`, click **Import**, paste into the input box and select **Import plan**.
+Keep the code out of public chat. The addon validates it before changing the saved plan.
+
+Prices stay at the imported snapshot until you export again. Partial supply shows an
+available subtotal and an unknown total. Each route remains conditional on your skill
+rules. The addon has no credentials, external network calls, automatic purchases or
+automated crafting. The web planner is optional after import.
+
+### Compatibility and packaging
+
+The manifest targets Retail 12.1.7 (interface 120107), based on the EU row of
+[Blizzard's Retail version feed](https://eu.version.battle.net/v2/products/wow/versions).
+For a client mismatch, check the installed version with `/dump select(4, GetBuildInfo())`.
+The game client is required to confirm actual UI behaviour.
+
+Run `python tools/package_addon.py` to create `dist/CraftLedger.zip`. To bundle a
+**Try example** button, pass `--example plan.txt` with a single exported code. The
+default build keeps example data out of source control. The CL1 format accepts at most
+30,000 ASCII characters and 600 material and craft rows combined. Names are percent
+encoded. Split larger lists into smaller plans. There is no export for a recipe with
+no reported reagents or an unsolved route.
+
+## Web planner
+
+[Start FastAPI](#run-and-manually-test) and open the
 [planner](http://127.0.0.1:8000/) on the same server. No separate frontend build is needed.
 
 ## Using the planner
@@ -646,6 +696,16 @@ ruff check .
 ruff format --check .
 python -m pip check
 git diff --check
+```
+
+### Addon checks
+
+The optional addon tests run the ZIP's Lua files under Lua 5.1 with simulated WoW controls,
+events and inventory. Follow the in-game steps above to verify your installed client.
+
+```powershell
+python -m pip install -e ".[dev,addon]"
+python -m pytest addon_tests
 ```
 
 ### Browser checks

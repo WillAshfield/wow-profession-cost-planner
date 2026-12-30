@@ -151,3 +151,48 @@ def test_switching_recipe_discards_a_pending_quote(page: Page) -> None:
     held[0].fulfill(status=504)
     expect(page.locator("#quote")).to_contain_text("Cost unknown")
     expect(page.locator("#quote [role=alert]")).to_have_count(0)
+
+
+def export_code(page: Page, panel: str) -> str:
+    page.locator(f"{panel} .export").click()
+    code = page.locator("#export textarea").input_value()
+    page.click('button[aria-label="Close export"]')
+    return code
+
+
+def test_export_recipe_and_combined_list(page: Page) -> None:
+    page.goto(ORIGIN)
+    single = export_code(page, "#quote")
+    assert single.startswith("CL1,eu,")
+    assert single.endswith(",L,full,100;M,20,1,1,100,Herb;C,1,1,Potion%2010;END")
+    page.click("#add")
+    page.locator(".recipe").nth(1).click()
+    page.click("#add")
+    page.click("nav a[href='#shopping']")
+    combined = export_code(page, "#basket-quote")
+    assert combined.endswith(
+        ",L,full,300;M,20,2,2,300,Herb;C,1,1,Potion%2010;C,1,1,Potion%2011;END"
+    )
+    page.locator("#cart input").first.fill("3")
+    expect(page.locator("#basket-quote")).to_contain_text("Missing 2 of 4")
+    assert ",L,partial,300;M,20,4,2,300,Herb;" in export_code(page, "#basket-quote")
+    page.locator("#cart input").first.fill("0")
+    expect(page.locator("#basket-quote .export")).to_have_count(0)
+
+
+def test_export_only_complete_conditional_route(page: Page) -> None:
+    page.goto(ORIGIN + "/#levelling")
+    page.fill("[name=target_skill]", "3")
+    page.click("#add-rule")
+    page.select_option(".rule select", index=1)
+    for field, value in zip(page.locator(".rule input").all(), ("1", "2", "1"), strict=True):
+        field.fill(value)
+    page.click("button[type=submit]")
+    assert export_code(page, "#route").endswith(
+        ",R,full,300;M,20,2,2,300,Herb;S,1,2,100,Potion%2010;S,2,3,200,Potion%2010;END"
+    )
+    page.locator(".rule input").nth(1).fill("1")
+    expect(page.locator("#route .export")).to_have_count(0)
+    page.click("button[type=submit]")
+    expect(page.locator("#route")).to_contain_text("No sequence")
+    expect(page.locator("#route .export")).to_have_count(0)

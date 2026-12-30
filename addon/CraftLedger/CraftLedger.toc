@@ -1,0 +1,9 @@
+## Interface: 120107
+## Title: CraftLedger
+## Notes: Midnight Alchemy shopping list and conditional crafting routes. Type /craftledger to open.
+## Version: 0.8.1
+## SavedVariablesPerCharacter: CraftLedgerDB
+
+Plan.lua
+Example.lua
+CraftLedger.lua

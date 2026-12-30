@@ -1,4 +1,5 @@
 import { escapeText, estimate, icon, quantity, recipeArt, routeResult } from "./view.js";
+import { offerExport } from "./addon.js";
 
 const $ = id => document.getElementById(id);
 const base = "/api/professions/alchemy/midnight";
@@ -69,6 +70,7 @@ async function load(path, payload, render) {
     const data = await request(path, signal, payload);
     if (signal.aborted) return;
     target.innerHTML = render(data);
+    offerExport(target, data);
     market(data.auction_snapshot_fetched_at);
   } catch (error) {
     if (!signal.aborted) failure(target, error, refresh);

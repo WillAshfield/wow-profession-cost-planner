@@ -265,3 +265,8 @@ li .money { margin-left:auto }
   .material .item .art, nav [data-icon] { display:none }
   .filters { grid-template-columns:minmax(0,1fr) }
 }
+.export { margin: 0 var(--pad) var(--pad) auto; font-size: 14px }
+#export textarea {
+  width: 100%; padding: 12px; color: var(--text); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; resize: vertical;
+}

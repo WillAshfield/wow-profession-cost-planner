@@ -89,6 +89,16 @@
     </section>
   </main>
   <div id="notice" role="status"></div>
+  <dialog id="export" aria-labelledby="export-title" class="panel padded">
+    <form method="dialog" class="row">
+      <h2 id="export-title">Export to WoW</h2>
+      <button aria-label="Close export" data-icon="close"></button>
+    </form>
+    <p>In WoW, type <strong>/craftledger</strong>, click <strong>Import</strong> and paste this code into the addon. Importing replaces your current plan and progress on this character.</p>
+    <textarea aria-label="CraftLedger plan code" rows="4" readonly spellcheck="false"></textarea>
+    <p role="status"></p>
+    <button class="primary">Copy plan code</button>
+  </dialog>
   <dialog id="guide" aria-labelledby="guide-title" class="panel padded">
     <div class="row"><h2 id="guide-title">Using CraftLedger</h2><button aria-label="Close" id="close" data-icon="close"></button></div>
     <h3>Recipes</h3><p>Select a recipe and set the number of crafting operations. Expand a reagent to see the price levels used. Stars mark favourites for this session.</p>

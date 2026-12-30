@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+addon = ["lupa>=2.4,<3"]
 browser = ["playwright>=1.49,<2"]
 dev = [
     "pytest>=8.3,<9.0",

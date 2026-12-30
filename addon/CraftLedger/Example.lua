@@ -1,0 +1,1 @@
+-- Optional example plan supplied at packaging time.
